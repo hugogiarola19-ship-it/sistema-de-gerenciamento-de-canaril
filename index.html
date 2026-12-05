@@ -226,7 +226,7 @@
    Constantes e dicionários
    ============================================================ */
 const KEY = 'canaril.v1';
-const APP_VERSAO = '2026.11.13'; // mostrada no menu ☰ para conferir se o aparelho já pegou a versão nova
+const APP_VERSAO = '2026.12.05'; // mostrada no menu ☰ para conferir se o aparelho já pegou a versão nova
 const SIT = ['ativo', 'reprodutor', 'reservado', 'vendido', 'doado', 'morto', 'descartado'];
 const SIT_ATIVA = ['ativo', 'reprodutor', 'reservado'];
 const SIT_SAIDA = ['vendido', 'doado', 'morto', 'descartado'];
@@ -898,7 +898,7 @@ function aveLi(a, extra = '') {
   return `<div class="li" data-act="ave" data-id="${a.id}">
     <div class="sx sx-${a.sexo}" aria-label="${SEXO[a.sexo]}">${SEXO_IC[a.sexo]}</div>
     <div class="grow"><b>${esc(a.anilha)}</b><div class="mu">${esc([multiEsp() ? espAve(a).nome : '', a.raca, a.cor, a.mutacao, a.linhagem].filter(Boolean).join(' · ') || '—')}${extra}</div></div>
-    <div class="r">${bdgSit(a.situacao)}<div class="mu">${esc(a.local || '')}</div></div></div>`;
+    <div class="r">${aVenda(a) ? `<span class="bdg b-ac">💲 ${a.precoPedido ? brl(a.precoPedido) : 'À venda'}</span>` : bdgSit(a.situacao)}<div class="mu">${esc(a.local || '')}</div></div></div>`;
 }
 
 /* ============================================================
@@ -971,7 +971,7 @@ VIEWS.aves = () => {
     <input class="search" type="search" placeholder="🔍 Buscar pela anilha…" data-f="aves.q" value="${esc(f.q)}" id="avesQ" autocomplete="off">
     <div class="filters">
       ${multiEsp() ? sel('aves.esp', [['', 'Todas as espécies'], ...optEspecies()], f.esp, 'Espécie') : ''}
-      ${sel('aves.sit', [['ativos', 'Ativas'], ['', 'Todas as situações'], ...SIT.map(s => [s, cap(s)])], f.sit, 'Situação')}
+      ${sel('aves.sit', [['ativos', 'Ativas'], ['venda', '💲 À venda'], ['', 'Todas as situações'], ...SIT.map(s => [s, cap(s)])], f.sit, 'Situação')}
       ${sel('aves.sexo', [['', 'Sexo'], ['M', 'Machos'], ['F', 'Fêmeas'], ['I', 'Indeterminados']], f.sexo, 'Sexo')}
       ${uniq('raca').length ? sel('aves.raca', [['', 'Todas as raças'], ...uniq('raca').map(c => [c, c])], f.raca, 'Raça') : ''}
       ${sel('aves.cor', [['', 'Todas as cores'], ...uniq('cor').map(c => [c, c])], f.cor, 'Cor')}
@@ -985,12 +985,16 @@ function avesList() {
   const f = F.aves, q = norm(f.q);
   const r = db.aves.filter(a =>
     (!q || norm(a.anilha).includes(q) || norm(a.anilhaOriginal).includes(q)) &&
-    (f.sit === '' || (f.sit === 'ativos' ? ativa(a) : a.situacao === f.sit)) &&
+    (f.sit === '' || (f.sit === 'ativos' ? ativa(a) : f.sit === 'venda' ? aVenda(a) : a.situacao === f.sit)) &&
     (!f.sexo || a.sexo === f.sexo) && (!f.cor || a.cor === f.cor) && (!f.raca || a.raca === f.raca) && (!f.esp || a.especieId === f.esp) &&
     (!f.temp || (a.origem === 'nascido' && temporada(a.dataNascimento) === f.temp)) &&
     (!f.casal || filCasal(a) === f.casal)
   ).sort((a, b) => a.anilha.localeCompare(b.anilha, 'pt-BR', { numeric: true }));
-  return `<div class="mu" style="margin-bottom:6px">${r.length} ave(s)</div>` + (r.length ? r.map(a => aveLi(a)).join('') : '<div class="empty">Nenhuma ave encontrada.</div>');
+  const topo = f.sit === 'venda'
+    ? `<div class="card"><div class="row"><div class="grow"><b>${r.length} ave(s) à venda</b><div class="mu">Soma dos preços pedidos: <b>${brl(r.reduce((t, a) => t + (+a.precoPedido || 0), 0))}</b></div></div></div>
+       <div class="acts"><button class="btn pri sm" data-act="listaVenda">📲 Lista para WhatsApp</button><button class="btn sm" data-act="porVenda">＋ Colocar aves à venda</button></div></div>`
+    : `<div class="mu" style="margin-bottom:6px">${r.length} ave(s)</div>`;
+  return topo + (r.length ? r.map(a => aveLi(a)).join('') : '<div class="empty">Nenhuma ave encontrada.</div>');
 }
 
 VIEWS.repro = () => {
@@ -1371,8 +1375,10 @@ function sAve(id) {
         </div>${a.obs ? `<p class="mu" style="margin-top:8px">📝 ${esc(a.obs)}</p>` : ''}
         ${cid ? `<p class="mu" style="margin-top:6px">Casal: <button class="lk" data-act="casal" data-id="${cid}">${esc(casalNome(casal(cid)))}</button></p>` : ''}
         ${a.ninho && casal(a.ninho.casalId) ? `<p class="mu" style="margin-top:4px">🔄 Criado no ninho de <button class="lk" data-act="casal" data-id="${a.ninho.casalId}">${esc(casalNome(casal(a.ninho.casalId)))}</button>${casal(a.ninho.casalId).viveiro ? ' (' + esc(casal(a.ninho.casalId).viveiro) + ')' : ''} desde ${fmt(a.ninho.desde)}</p>` : ''}</div>
+        ${aVenda(a) ? `<div class="alert a-warn" style="cursor:default"><div class="ic">💲</div><div class="grow"><b>À venda${a.precoPedido ? ' por ' + brl(a.precoPedido) : ''}</b><div class="mu">Desde ${fmt(a.vendaDesde)}${a.vendaObs ? ' · ' + esc(a.vendaObs) : ''}</div></div></div>` : ''}
         <div class="acts">
           <button class="btn" data-act="editAve" data-id="${a.id}">✏️ Editar</button>
+          ${ativa(a) ? `<button class="btn" data-act="venda" data-id="${a.id}">💲 ${aVenda(a) ? 'Editar venda' : 'Colocar à venda'}</button>` : ''}
           ${ativa(a) ? `<button class="btn" data-act="pesar" data-id="${a.id}">⚖️ Pesar</button><button class="btn" data-act="manejoAve" data-id="${a.id}">🩺 Manejo</button>` : ''}
           ${isSA(a.anilha) && ativa(a) ? `<button class="btn pri" data-act="anilhar" data-id="${a.id}">💍 Anilhar</button>` : ''}
           ${ativa(a) && a.origem === 'nascido' && a.posturaId ? `<button class="btn" data-act="transferirAve" data-id="${a.id}">🔄 Trocar de ninho</button>` : ''}
@@ -1388,17 +1394,94 @@ function sAve(id) {
   };
 }
 
+/* Vitrine de venda: aves ativas marcadas como "à venda", com preço pedido e lista pronta para o WhatsApp */
+const aVenda = a => !!(a && a.aVenda && ativa(a));
+function formVenda(id) {
+  const a = aveById(id);
+  openForm({
+    title: (aVenda(a) ? 'Editar venda — ' : 'Colocar à venda — ') + a.anilha,
+    data: { precoPedido: a.precoPedido || '', local: a.local || '', vendaObs: a.vendaObs || '' },
+    fields: [
+      { k: 'precoPedido', l: 'Preço pedido (R$)', t: 'number', ph: 'Ex.: 250' },
+      { k: 'local', l: 'Gaiola de venda', list: 'local', ph: 'Ex.: Gaiola de venda, 020' },
+      { k: 'vendaObs', l: 'Destaque para o anúncio (opcional)', ph: 'Ex.: canta bem, pronto para reprodução' }
+    ],
+    save: o => { Object.assign(a, o, { aVenda: true, vendaDesde: a.aVenda ? a.vendaDesde : today() }); toast(`💲 ${a.anilha} à venda${o.precoPedido ? ' por ' + brl(o.precoPedido) : ''}`); },
+    del: aVenda(a) ? () => { a.aVenda = false; delDone(); toast(a.anilha + ' saiu da venda'); } : null
+  });
+  const b = sheet.querySelector('[data-act=fdel]'); if (b) b.textContent = 'Tirar da venda';
+}
+function formPorVenda() {
+  const L = db.aves.filter(a => ativa(a) && !aVenda(a)).sort((x, y) => x.anilha.localeCompare(y.anilha, 'pt-BR', { numeric: true }));
+  if (!L.length) { toast('Todas as aves ativas já estão à venda'); return; }
+  openForm({
+    title: '💲 Colocar aves à venda', data: { local: 'Gaiola de venda' }, ok: 'Colocar à venda',
+    intro: '<p class="mu" style="margin-bottom:10px">Marque as aves. Dá para ajustar o preço de cada uma depois, na ficha da ave.</p>',
+    fields: [
+      { k: 'preco', l: 'Preço pedido para todas (R$, opcional)', t: 'number' },
+      { k: 'local', l: 'Mover para a gaiola de venda (deixe vazio para não mover)', list: 'local' },
+      ...L.map(a => ({ k: 'v_' + a.id, l: `${a.anilha} · ${SEXO[a.sexo]}${[a.cor, a.mutacao].filter(Boolean).length ? ' · ' + [a.cor, a.mutacao].filter(Boolean).join(' ') : ''}${a.local ? ' · ' + a.local : ''}`, t: 'check' }))
+    ],
+    save: o => {
+      const sel = L.filter(a => o['v_' + a.id]); if (!sel.length) return 'Marque pelo menos uma ave';
+      sel.forEach(a => { a.aVenda = true; a.vendaDesde = today(); if (o.preco !== '') a.precoPedido = o.preco; if (o.local) a.local = o.local; });
+      F.aves.sit = 'venda';
+      toast(`💲 ${sel.length} ave(s) colocada(s) à venda`);
+    }
+  });
+}
+const opVenda = { pais: false, premios: true, preco: true };
+function textoVenda() {
+  const pf = db.perfil, L = db.aves.filter(aVenda).sort((x, y) => x.anilha.localeCompare(y.anilha, 'pt-BR', { numeric: true }));
+  const sexo = { M: 'Macho', F: 'Fêmea', I: 'Sexo a definir' };
+  const linhas = L.map(a => {
+    const partes = [a.anilha, sexo[a.sexo], [a.raca && a.raca !== 'Canário de cor' ? a.raca : '', a.cor, a.mutacao].filter(Boolean).join(' '), a.dataNascimento ? idade(a.dataNascimento) : '', a.linhagem].filter(Boolean);
+    let t = '• ' + partes.join(' · ');
+    if (opVenda.pais && a.pai && a.mae) t += ` · Pais: ${a.pai} × ${a.mae}`;
+    if (opVenda.premios) { const pr = inscricoesDe(a.anilha).filter(i => +i.colocacao >= 1 && +i.colocacao <= 3); if (pr.length) t += ' · ' + [...new Set(pr.map(i => `${medalha(i.colocacao)} ${i.colocacao}º ${evento(i.eventoId)?.nome || ''}${i.modalidade === 'equipe' ? ' (equipe)' : ''}`.trim()))].join(', '); }
+    if (a.vendaObs) t += ` · ${a.vendaObs}`;
+    if (opVenda.preco && a.precoPedido) t += ` — *${brl(a.precoPedido)}*`;
+    return t;
+  });
+  const nome = pf.criatorio || pf.nome || 'Meu criatório', local = [pf.cidade, pf.uf].filter(Boolean).join('/');
+  return [`🐤 *${nome}* — aves à venda`, '', ...linhas, '', [pf.telefone ? 'Contato: ' + pf.telefone : '', local].filter(Boolean).join(' · ')].join('\n').trim();
+}
+function sListaVenda() {
+  return {
+    html: () => {
+      const n = db.aves.filter(aVenda).length;
+      return `<h2>📲 Lista para WhatsApp</h2>
+        ${n ? '' : '<div class="card mu">Nenhuma ave à venda. Use “＋ Colocar aves à venda”.</div>'}
+        <div class="acts" style="margin-bottom:8px">
+          ${[['preco', 'Mostrar preço'], ['premios', 'Mostrar prêmios'], ['pais', 'Mostrar pais']].map(([k, l]) => `<label class="chk" style="font-size:14px"><input type="checkbox" data-opv="${k}" ${opVenda[k] ? 'checked' : ''}> ${l}</label>`).join('')}
+        </div>
+        <textarea id="txtVenda" rows="12" style="width:100%;padding:10px;border-radius:10px;border:1px solid var(--bd);background:var(--card);font-size:14px" readonly>${esc(textoVenda())}</textarea>
+        ${db.perfil.telefone ? '' : '<p class="mu" style="margin-top:6px">Dica: coloque o seu telefone no perfil (toque no nome do criatório no topo) para ele aparecer no fim da lista.</p>'}
+        <div class="factions"><button class="btn pri" data-act="compartilharVenda">📤 Compartilhar</button><button class="btn" data-act="copiarVenda">📋 Copiar</button></div>`;
+    }
+  };
+}
+sheet.addEventListener('change', e => { const k = e.target.dataset && e.target.dataset.opv; if (!k) return; opVenda[k] = e.target.checked; const t = $('#txtVenda'); if (t) t.value = textoVenda(); });
+function copiarTexto(txt) {
+  const fallback = () => { const t = $('#txtVenda'); if (t) { t.removeAttribute('readonly'); t.focus(); t.select(); } toast('Toque e segure no texto e escolha “Copiar”'); };
+  try { navigator.clipboard.writeText(txt).then(() => toast('📋 Lista copiada. Cole no WhatsApp.'), fallback); } catch (e) { fallback(); }
+}
+function compartilharVenda() {
+  const txt = textoVenda();
+  if (navigator.share) navigator.share({ text: txt }).catch(err => { if (err && err.name !== 'AbortError') copiarTexto(txt); });
+  else copiarTexto(txt);
+}
 function formSaida(id) {
   const a = aveById(id);
   openForm({
-    title: 'Venda / saída — ' + a.anilha, data: { situacao: 'vendido', dataSaida: today() },
+    title: 'Venda / saída — ' + a.anilha, data: { situacao: 'vendido', dataSaida: today(), valorVenda: a.precoPedido || '' },
     fields: [
       { k: 'situacao', l: 'Tipo de saída', t: 'seg', o: [['vendido', 'Vendido'], ['doado', 'Doado'], ['descartado', 'Descartado / aposentado']] },
       { k: 'dataSaida', l: 'Data', t: 'date', req: 1 },
       { k: 'valorVenda', l: 'Valor de venda (R$)', t: 'number', show: o => o.situacao === 'vendido' },
       { k: 'motivoSaida', l: 'Destino / motivo', ph: 'Ex.: nome do comprador' }
     ],
-    save: o => { Object.assign(a, o); toast(a.anilha + ': ' + o.situacao); }
+    save: o => { Object.assign(a, o, { aVenda: false }); toast(a.anilha + ': ' + o.situacao); }
   });
 }
 function formMorte(id) {
@@ -2337,7 +2420,7 @@ async function exportAlim(id) {
 const EXP = {
   aves: { n: 'Aves', rows: () => db.aves, cols: [['Anilha', 'anilha'], ['Espécie', a => espAve(a).nome], ['Clube', a => clubeDaAve(a)?.nome || ''], ['Origem', a => a.origem === 'nascido' ? 'Nascido' : 'Comprado'], ['Sexo', a => SEXO[a.sexo]], ['Raça', 'raca'], ['Cor', 'cor'], ['Mutação', 'mutacao'], ['Linhagem', 'linhagem'], ['Situação', 'situacao'], ['Local', 'local'],
     ['Vendedor', 'vendedor'], ['Data aquisição', a => fmt(a.dataAquisicao)], ['Valor pago', 'valorPago'], ['Anilha original', 'anilhaOriginal'], ['Nascimento', a => a.dataNascimento ? fmt(a.dataNascimento) : ''], ['Pai', 'pai'], ['Mãe', 'mae'],
-    ['Data saída', a => a.dataSaida ? fmt(a.dataSaida) : ''], ['Motivo/destino', 'motivoSaida'], ['Valor venda', 'valorVenda'], ['Observações', 'obs']] },
+    ['Data saída', a => a.dataSaida ? fmt(a.dataSaida) : ''], ['Motivo/destino', 'motivoSaida'], ['Valor venda', 'valorVenda'], ['À venda', a => aVenda(a) ? 'Sim' : ''], ['Preço pedido', a => aVenda(a) ? a.precoPedido : ''], ['Observações', 'obs']] },
   casais: { n: 'Casais', rows: () => db.casais, cols: [['Macho', 'macho'], ['Fêmea', 'femea'], ['Viveiro', 'viveiro'], ['Formação', c => fmt(c.dataFormacao)], ['Separação', c => c.dataSeparacao ? fmt(c.dataSeparacao) : ''], ['Linhagem', linCasal], ['Posturas', c => stats({ casalId: c.id }).posturas], ['Filhotes', c => stats({ casalId: c.id }).fil], ['Observações', 'obs']] },
   posturas: { n: 'Posturas', rows: () => db.posturas, cols: [['Casal', p => casalNome(casal(p.casalId))], ['Temporada', p => temporada(p.dataInicio)], ['Início', p => fmt(p.dataInicio)], ['Nº ovos', p => ovosDe(p.id).length], ['Último ovo', p => fmt(ultimoOvo(p))], ['Eclosão prevista', p => fmt(previsao(p))], ['Eclodidos', p => ovosDe(p.id).filter(o => nasceu(o.status)).length], ['Status', 'status'], ['Observações', 'obs']] },
   ovos: { n: 'Ovos', rows: () => db.ovos, cols: [['Casal', o => casalNome(casal(postura(o.posturaId)?.casalId))], ['Início postura', o => fmt(postura(o.posturaId)?.dataInicio)], ['Ordem', 'ordem'], ['Data', o => fmt(o.data)], ['Status', o => OVO[o.status]], ['Observação', 'obs']] },
@@ -2583,6 +2666,7 @@ function seedNow() {
   M('AG 24 120', -15, 'pesagem', { peso: 24.5 });
   db.manejos.push({ id: uid(), anilha: '', local: 'Todos os viveiros', data: D(-8), tipo: 'limpeza', peso: '', produto: '', dose: '', obs: 'Troca de forro e lavagem de bebedouros' });
 
+  ['HG 25 016', 'HG 25 012'].forEach((an, i) => Object.assign(ave(an), { aVenda: true, precoPedido: [250, 220][i], vendaDesde: D(-5), vendaObs: i ? '' : 'Bom canto', local: 'Gaiola de venda' }));
   db.alimentos.push(
     { id: uid(), nome: 'Mistura de sementes (exemplo)', tipo: 'mistura', fase: 'Manutenção', base: 'Alpiste', qtdBase: 10, obs: 'Exemplo: troque pelos percentuais do seu criatório.', ingredientes: [
       { nome: 'Alpiste', pct: 70, codigo: '', emb: 10, obs: 'Base da mistura' }, { nome: 'Painço', pct: 10, codigo: '', emb: 5, obs: '' }, { nome: 'Aveia sem casca', pct: 8, codigo: '', emb: 5, obs: '' },
@@ -2644,6 +2728,8 @@ const ACT = {
   pesar: id => formManejo({ alvo: 'ave', anilha: aveById(id).anilha, tipo: 'pesagem' }),
   manejoAve: id => formManejo({ alvo: 'ave', anilha: aveById(id).anilha, tipo: 'vermifugacao' }),
   qPeso: () => formManejo({ alvo: 'ave', tipo: 'pesagem' }),
+  venda: id => formVenda(id), porVenda: () => formPorVenda(), listaVenda: () => showSheet(sListaVenda()),
+  copiarVenda: () => copiarTexto(textoVenda()), compartilharVenda: () => compartilharVenda(),
   morte: id => formMorte(id), saida: id => formSaida(id), anilhar: id => formAnilhar([id]),
   mortesNinho: id => formMortesNinho(id), transferir: id => formTransferir(id),
   transferirAve: id => { const a = aveById(id), pid = a.ninho ? (db.posturas.filter(p => p.casalId === a.ninho.casalId).sort((x, y) => y.dataInicio.localeCompare(x.dataInicio))[0]?.id || a.posturaId) : a.posturaId; formTransferir(pid, [a]); },
